@@ -28,7 +28,7 @@ const networks = {
 };
 
 const statusMap = {
-  open: { label: "待交付", className: "" },
+  open: { label: "Open", className: "" },
   submitted: { label: "Pending", className: "submitted" },
   judged_pass: { label: "Passed", className: "judged-pass" },
   judged_fail: { label: "Failed", className: "judged-fail" },
@@ -37,22 +37,22 @@ const statusMap = {
 const initialTasks = [
   {
     id: crypto.randomUUID(),
-    title: "Design SaaS 产品 Logo",
+    title: "Design SaaS Product Logo",
     criteria:
-      "交付一个适合 B2B SaaS 的简洁 Logo，必须包含深色和浅色两个版本，不能使用明显的模板图形。",
+      "Deliver a clean B2B SaaS logo. Must include both dark and light versions, and avoid generic template graphics.",
     amount: 35,
     deadline: nextDate(7),
     status: "submitted",
     delivery:
-      "https://example.com/logo-delivery - 包含 SVG、PNG、黑白版本，以及一页Brand使用说明。",
+      "https://example.com/logo-delivery - includes SVG, PNG, black & white versions, and a one-page brand usage guide.",
     verdict: null,
     createdAt: new Date().toISOString(),
   },
   {
     id: crypto.randomUUID(),
-    title: "修复登录页移动端布局",
+    title: "Fix login page mobile layout",
     criteria:
-      "移动端宽度 390px 下登录卡片不可溢出，按钮文字完整显示，错误提示不能覆盖输入框。",
+      "At 390px viewport width, the login card must not overflow, button text must be fully visible, and error messages must not cover the input fields.",
     amount: 18,
     deadline: nextDate(4),
     status: "open",
@@ -100,7 +100,6 @@ const dom = {
   submitBtn: null,
 };
 
-// ===== 反女巫表单校验 =====
 const TITLE_MIN = 5;
 const TITLE_MAX = 80;
 const CRITERIA_MIN = 50;
@@ -115,17 +114,15 @@ function validateTitle(raw) {
   if (value.length > TITLE_MAX) {
     return { ok: false, msg: `Title too long (${value.length}/${TITLE_MAX})` };
   }
-  // 全是数字（含空格/符号过滤）
   const lettersOnly = value.replace(/[\s\d\W_]/g, "");
   if (lettersOnly.length === 0) {
     return { ok: false, msg: "Title cannot be all digits or symbols" };
   }
-  // 重复字符过多（如 aaaaaaaa）
   const uniqueChars = new Set(value.replace(/\s/g, "")).size;
   if (uniqueChars < 3) {
-    return { ok: false, msg: "Title looks like spam (too few unique chars)" };
+    return { ok: false, msg: "Title looks like spam" };
   }
-  return { ok: true, msg: `Looks good (${value.length} chars)` };
+  return { ok: true, msg: `${value.length} chars` };
 }
 
 function validateCriteria(raw) {
@@ -139,9 +136,9 @@ function validateCriteria(raw) {
   }
   const uniqueChars = new Set(value.replace(/\s/g, "")).size;
   if (uniqueChars < 8) {
-    return { ok: false, msg: "Criteria looks like spam (too few unique chars)" };
+    return { ok: false, msg: "Criteria looks like spam" };
   }
-  return { ok: true, msg: `Looks good (${value.length} chars)` };
+  return { ok: true, msg: `${value.length} chars` };
 }
 
 function updateFormValidity() {
@@ -199,7 +196,6 @@ function bindEvents() {
 
   dom.connectWallet.addEventListener("click", connectWallet);
 
-  // 角色切换
   if (dom.roleSwitcher) {
     dom.roleSwitcher.querySelectorAll("[data-role]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -228,7 +224,6 @@ function bindEvents() {
     createTask();
   });
 
-  // 反女巫：实时校验
   dom.submitBtn = dom.taskForm.querySelector('button[type="submit"]');
   dom.taskTitle?.addEventListener("input", updateFormValidity);
   dom.taskCriteria?.addEventListener("input", updateFormValidity);
@@ -262,15 +257,15 @@ function renderNetwork() {
       ? shortAddress(state.wallet)
       : wallet
         ? "Connect Wallet"
-        : "未检测到钱包";
+        : "No wallet detected";
   if (dom.walletStatus) {
     dom.walletStatus.textContent = wrongProtocol
-      ? `当前是 file:// 打开，请改用 ${localAppUrl}`
+      ? `Opened via file:// — please use ${localAppUrl}`
       : state.wallet
-        ? `Passed ${wallet?.name || "钱包"} 连接 ${shortAddress(state.wallet)}`
+        ? `Connected to ${wallet?.name || "wallet"} (${shortAddress(state.wallet)})`
         : wallet
-          ? `检测到 ${wallet.name}，点击连接`
-          : "未检测到 MetaMask 或 OKX 钱包，请在 Chrome 扩展里启用钱包";
+          ? `${wallet.name} detected, click to connect`
+          : "MetaMask or OKX Wallet not detected.";
     dom.walletStatus.classList.toggle("error", wrongProtocol || (!state.wallet && !wallet));
   }
 }
@@ -301,7 +296,7 @@ function renderTasks() {
   if (!tasks.length) {
     const empty = document.createElement("p");
     empty.className = "criteria";
-    empty.textContent = "当前筛选下没有任务。";
+    empty.textContent = "No tasks match this filter.";
     dom.taskList.append(empty);
     return;
   }
@@ -401,7 +396,6 @@ function renderDeliverySection(task) {
       </div>
     `;
   }
-  // Contractor且任务未提交，显示提交表单
   if (state.role === "contractor" && task.status === "open") {
     return `
       <form class="delivery-form" id="deliveryForm">
@@ -416,11 +410,11 @@ function renderDeliverySection(task) {
 
   const disabled = state.wallet ? "" : "disabled";
   return `
-    ${state.wallet ? "" : `<p class="locked-note">Connect Wallet后才能Submit。</p>`}
+    ${state.wallet ? "" : `<p class="locked-note">Connect wallet to submit.</p>`}
     <form class="delivery-form" id="deliveryForm">
       <label>
-        Submit链接或说明
-        <textarea name="delivery" rows="4" placeholder="粘贴交付链接，或描述已完成内容" required ${disabled}></textarea>
+        Submit link or description
+        <textarea name="delivery" rows="4" placeholder="Paste delivery link or describe the completed work" required ${disabled}></textarea>
       </label>
       <button class="secondary-button" type="submit" ${disabled}>Submit</button>
     </form>
@@ -430,13 +424,13 @@ function renderDeliverySection(task) {
 function renderVerdict(task) {
   if (task.verdict) {
     const className = task.verdict.passed ? "pass" : "fail";
-    const action = task.verdict.passed ? "释放托管资金给交付方" : "Escrow refunded to publisher";
+    const action = task.verdict.passed ? "Escrow released to contractor" : "Escrow refunded to publisher";
     return `
       <div class="verdict-box ${className}">
         <div class="verdict-header">
           <div>
             <span>GenLayer Verdict</span>
-            <strong>${task.verdict.passed ? "通过" : "Failed"} · ${task.verdict.confidence}%</strong>
+            <strong>${task.verdict.passed ? "Passed" : "Failed"} · ${task.verdict.confidence}%</strong>
           </div>
           <span class="status-badge ${task.verdict.passed ? "judged-pass" : "judged-fail"}">${action}</span>
         </div>
@@ -450,7 +444,7 @@ function renderVerdict(task) {
   }
 
   return `
-    ${state.wallet ? "" : `<p class="locked-note">Connect Wallet后才能触发裁决。</p>`}
+    ${state.wallet ? "" : `<p class="locked-note">Connect wallet to trigger verdict.</p>`}
     ${state.role === "publisher" ? `<button class="primary-button" id="judgeTask" type="button" ${state.wallet ? "" : "disabled"}>Trigger GenLayer Verdict</button>` : ""}
   `;
 }
@@ -512,7 +506,7 @@ async function connectWallet() {
     state.wallet = accounts[0] || "";
     state._walletProvider = provider;
     render();
-    toast("MetaMask Connected ✓");
+    toast("MetaMask connected.");
   } catch (error) {
     toast(error?.message || "Wallet connection cancelled.");
   }
@@ -533,7 +527,6 @@ function getMetaMaskProvider() {
 async function createTask() {
   if (!requireWallet()) return;
 
-  // 反女巫：再次后置校验（防止用户绕过禁用按钮）
   const { titleResult, criteriaResult, allValid } = updateFormValidity();
   if (!allValid) {
     if (!titleResult.ok) {
@@ -560,7 +553,7 @@ async function createTask() {
 
   let chainRecord;
   try {
-    toast(`Connecting to ${networks[state.network].label}，发起 0 GEN Create Tx...`);
+    toast(`Connecting to ${networks[state.network].label}, sending create_task...`);
     chainRecord = await createChainTask({
       task: draft,
       wallet: state.wallet,
@@ -591,7 +584,7 @@ async function createTask() {
   dom.taskForm.reset();
   dom.taskDeadline.value = nextDate(10);
   render();
-  toast("任务已创建，0 GEN 交易已提交，链上Pending。");
+  toast("Task created. Transaction pending on-chain.");
   window.setTimeout(() => refreshTaskChainStatus(task.id), 3000);
 }
 
@@ -624,7 +617,7 @@ async function submitDelivery(taskId, delivery) {
     chainRecord: task.chainRecord,
   });
   render();
-  toast("交付已提交，链上交易Pending。");
+  toast("Delivery submitted. Transaction pending on-chain.");
   window.setTimeout(() => refreshTaskChainStatus(task.id), 3000);
 }
 
@@ -668,7 +661,7 @@ async function judgeTask(taskId) {
 
 function requireWallet() {
   if (state.wallet) return true;
-  toast("请先Connect Wallet。");
+  toast("Please connect your wallet first.");
   dom.connectWallet.focus();
   return false;
 }
@@ -727,7 +720,7 @@ function syncWalletChoice(wallets) {
   if (!wallets.length) {
     const option = document.createElement("option");
     option.value = "";
-    option.textContent = "未检测到钱包";
+    option.textContent = "No wallet detected";
     dom.walletChoice.append(option);
     dom.walletChoice.disabled = true;
     return;
@@ -780,8 +773,8 @@ function simulateVerdict(task) {
     passed,
     confidence,
     reason: passed
-      ? `Delivery覆盖了验收标准中的关键要求，并提供了可核验的说明或链接。验证者建议执行放款。`
-      : `Delivery与验收标准的匹配度偏低，且缺少足够可核验材料。验证者建议暂不放款。`,
+      ? "Delivery covers the key acceptance criteria and provides verifiable evidence. Validators recommend releasing the escrow."
+      : "Delivery does not sufficiently match the acceptance criteria and lacks verifiable evidence. Validators recommend withholding the escrow.",
     judgedAt: new Date().toISOString(),
   };
 }
@@ -845,19 +838,19 @@ async function refreshTaskChainStatus(taskId, options = {}) {
       }
     }
   } catch (error) {
-    if (options.notify) toast(error.message || "链上状态查询失败。");
+    if (options.notify) toast(error.message || "Failed to fetch on-chain status.");
     return;
   }
 
   if (!changed) {
-    if (options.notify) toast("链上状态暂无变化。");
+    if (options.notify) toast("No status change yet.");
     return;
   }
 
   task.chainRecord = nextRecord;
   await updateTaskRecord(task.id, { chainRecord: nextRecord });
   render();
-  if (options.notify) toast("链上状态已刷新。");
+  if (options.notify) toast("On-chain status updated.");
 }
 
 function hasUnfinalizedChainStatus(task) {
@@ -962,9 +955,9 @@ function shortHash(hash) {
 function formatChainStatus(status) {
   const labels = {
     pending: "Pending",
-    accepted: "已接收",
+    accepted: "Accepted",
     finalized: "Finalized",
-    failed: "失败",
+    failed: "Failed",
   };
   return labels[status] || status;
 }

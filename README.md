@@ -1,16 +1,8 @@
 # Verdict Desk
 
-一个 GenLayer AI 托管裁决 MVP。当前采用参赛版混合架构：任务详情存在后端数据库，创建、提交、裁决动作可写入真实 GenLayer 合约。
+Escrow tasks judged by GenLayer AI consensus. Hybrid architecture: task metadata lives in the backend database; create, submit, and judge actions are written to a real GenLayer contract.
 
-## Demo Contract
-
-Bradbury demo contract:
-
-```text
-0xYOUR_BRADBURY_CONTRACT_ADDRESS
-```
-
-## 运行
+## Run
 
 ```bash
 npm install
@@ -18,100 +10,92 @@ npm run build
 npm start
 ```
 
-打开：
+Open:
 
 ```text
 http://localhost:4173
 ```
 
-## 当前功能
+## Features
 
-- 创建、提交、裁决动作必须先连接钱包
-- 创建托管任务
-- 提交交付链接或说明
-- 配置合约地址后调用真实 `create_task`、`submit_work`、`judge_task`
-- 展示托管金额、待裁决任务、已裁决任务
-- 通过 `/api/tasks` 读写共享任务数据
-- 生产环境优先使用 Supabase/Postgres
-- 未配置 Supabase 时使用 `db.json` 作为本地开发数据库
-- API 不可用时退回 `localStorage`
+- Wallet connection required for create / submit / judge
+- Create an escrow task
+- Submit a delivery link or description
+- Real `create_task`, `submit_work`, `judge_task` calls once the contract address is configured
+- Shows escrow amount, pending tasks, and judged tasks
+- `/api/tasks` REST endpoint for shared task data
+- Supabase / Postgres in production
+- Falls back to `db.json` locally
+- Falls back to `localStorage` when the API is unreachable
 
-## Supabase 配置
+## Supabase
 
-1. 在 Supabase SQL Editor 执行 `supabase.sql`
-2. 复制 `.env.example` 里的变量到部署平台环境变量
-3. 设置：
+1. Run `supabase.sql` in the Supabase SQL Editor
+2. Copy variables from `.env.example` into your deployment environment
+3. Set:
 
 ```text
 SUPABASE_URL
 SUPABASE_SERVICE_ROLE_KEY
 ```
 
-注意：`SUPABASE_SERVICE_ROLE_KEY` 只能放在后端环境变量里，不能暴露到前端。
+`SUPABASE_SERVICE_ROLE_KEY` must stay in backend env vars — never expose it to the frontend.
 
-## GenLayer 合约接入
+## GenLayer Contract
 
-合约代码：
+Contract source:
 
 ```text
 contracts/VerdictEscrow.py
 ```
 
-部署：
+Deploy:
 
 ```bash
 GENLAYER_NETWORK=bradbury GENLAYER_PRIVATE_KEY=0x... npm run deploy:contract
 ```
 
-部署成功后，把合约地址放进环境变量：
+After deploy, set the contract address:
 
 ```text
 VITE_GENLAYER_CONTRACT_ADDRESS=0x...
 ```
 
-然后重新构建前端：
+Rebuild the frontend:
 
 ```bash
 npm run build
 npm start
 ```
 
-接入后，前端流程会变成：
+Flow with a real contract:
 
 ```text
-创建任务 -> create_task 写 GenLayer，value = 托管金额 GEN -> 数据库保存 createTxHash
-提交交付 -> submit_work 写 GenLayer -> 数据库保存 submitTxHash
-触发裁决 -> judge_task 写 GenLayer -> get_task 读取链上 verdict -> 数据库保存 verdictTxHash 和 verdict
+Create task   -> create_task on GenLayer, value = escrow amount -> DB stores createTxHash
+Submit work   -> submit_work on GenLayer                        -> DB stores submitTxHash
+Judge task    -> judge_task on GenLayer -> get_task reads the on-chain verdict -> DB stores verdictTxHash and verdict
 ```
 
-创建任务不会再 mock 链上记录；如果没有配置 `VITE_GENLAYER_CONTRACT_ADDRESS`，点击创建任务会直接提示缺少合约地址。
+Without `VITE_GENLAYER_CONTRACT_ADDRESS`, task creation is blocked with a clear error.
 
-## 混合存储方案
-
-当前数据划分：
+## Storage Split
 
 ```text
-后端数据库
-- 任务标题
-- 验收标准
-- 托管金额
-- 截止日期
-- 交付内容
-- 创建者 / 提交者 / 裁决者
+Backend database
+- title
+- acceptance criteria
+- escrow amount
+- deadline
+- delivery
+- creator / submitter / judge
 
-GenLayer 链上记录
+On-chain
 - contractTaskId
-- createTxHash
-- submitTxHash
-- verdictTxHash
+- createTxHash / submitTxHash / verdictTxHash
 - verdict passed / reason / confidence
 ```
 
-未配置 `VITE_GENLAYER_CONTRACT_ADDRESS` 时，创建任务会被阻止并提示配置合约地址。
-
-## 合约接口
-
-前端按当前最小稳定合约方法组织：
+## Contract Interface
 
 ```text
 create_task(task_id, title, criteria, amount, deadline)
@@ -120,15 +104,15 @@ judge_task(task_id)
 get_task(task_id)
 ```
 
-当前 Studio 可部署合约是最小稳定版：合约内保存一个当前任务，数据库保存完整任务列表。这样可以先稳定完成比赛 demo 的真实链上记录。
+The current contract is a minimal stable version: the contract stores the active task, the database stores the full task list.
 
-## GenLayer Studio 注意事项
+## GenLayer Studio Notes
 
-GenLayer Studio Network 的钱包活动页可能不会准确显示最终共识状态。项目内的链上记录以 GenLayer RPC 为准：
+GenLayer Studio's wallet activity page may not always reflect the final consensus state. Trust GenLayer RPC instead:
 
 ```text
 transaction status = FINALIZED
 result = MAJORITY_AGREE
 receipt status = 0x1
-get_task 能读出任务
+get_task returns the task
 ```

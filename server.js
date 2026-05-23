@@ -25,12 +25,12 @@ const contentTypes = {
 const seedTasks = [
   {
     id: randomUUID(),
-    title: "制作 SaaS 产品 Logo",
-    criteria: "交付一个适合 B2B SaaS 的简洁 Logo，必须包含深色和浅色两个版本，不能使用明显的模板图形。",
+    title: "Design SaaS Product Logo",
+    criteria: "Deliver a clean B2B SaaS logo. Must include both dark and light versions, and avoid generic template graphics.",
     amount: 35,
     deadline: nextDate(7),
     status: "submitted",
-    delivery: "https://example.com/logo-delivery - 包含 SVG、PNG、黑白版本，以及一页品牌使用说明。",
+    delivery: "https://example.com/logo-delivery - includes SVG, PNG, black & white versions, and a one-page brand usage guide.",
     verdict: null,
     creator: "demo",
     chainRecord: {
@@ -48,8 +48,8 @@ const seedTasks = [
   },
   {
     id: randomUUID(),
-    title: "修复登录页移动端布局",
-    criteria: "移动端宽度 390px 下登录卡片不可溢出，按钮文字完整显示，错误提示不能覆盖输入框。",
+    title: "Fix login page mobile layout",
+    criteria: "At 390px viewport width, the login card must not overflow, button text must be fully visible, and error messages must not cover the input fields.",
     amount: 18,
     deadline: nextDate(4),
     status: "open",

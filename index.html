@@ -19,15 +19,15 @@
 
         <div class="topbar-actions">
           <div class="role-switcher" id="roleSwitcher">
-            <button class="segment active" type="button" data-role="publisher">🧑‍💼 Publisher</button>
-            <button class="segment" type="button" data-role="contractor">👷 Contractor</button>
+            <button class="segment active" type="button" data-role="publisher">Publisher</button>
+            <button class="segment" type="button" data-role="contractor">Contractor</button>
           </div>
           <button class="primary-button" id="connectWallet" type="button">Connect Wallet</button>
         </div>
       </header>
 
       <main>
-        <section class="metrics" aria-label="任务概览">
+        <section class="metrics" aria-label="Task overview">
           <div>
             <strong id="metricLocked">0 GEN</strong>
             <span>Escrow Amount</span>
@@ -82,13 +82,13 @@
               </form>
             </section>
 
-            <section class="panel task-board" aria-label="托管任务">
+            <section class="panel task-board" aria-label="Tasks">
               <div class="board-header">
                 <div>
                   <p class="eyebrow">Tasks</p>
                   <h2>Task Queue</h2>
                 </div>
-                <div class="filters" role="group" aria-label="筛选任务">
+                <div class="filters" role="group" aria-label="Filter tasks">
                   <button class="filter active" type="button" data-filter="all">All</button>
                   <button class="filter" type="button" data-filter="submitted">Pending</button>
                   <button class="filter" type="button" data-filter="judged">Judged</button>
@@ -98,7 +98,7 @@
             </section>
           </section>
 
-          <aside class="panel detail-panel" id="detailPanel" aria-label="任务详情">
+          <aside class="panel detail-panel" id="detailPanel" aria-label="Task details">
             <div class="empty-state">
               <h2>Select a Task</h2>
               <p>Submit a delivery to trigger GenLayer AI verdict.</p>

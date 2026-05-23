@@ -112,7 +112,7 @@ async function createWriteClient({ wallet, network, provider }) {
     throw new Error("Wallet provider is required for GenLayer writes.");
   }
   if (!wallet || !/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
-    throw new Error("钱包地址无效，请先 Connect Wallet 再操作。");
+    throw new Error("Invalid wallet address.");
   }
 
   const client = createClient({
@@ -179,7 +179,6 @@ function createWalletProvider(network, walletProvider, walletAddress = "") {
       const params = Array.isArray(payload.params) ? [...payload.params] : [];
       const tx = params[0] ? { ...params[0] } : {};
 
-      // 🔧 兜底补 from：Studio RPC 严格要求 eth_sendTransaction 必须带以太坊地址
       if (!tx.from && walletAddress) {
         tx.from = walletAddress;
       }
@@ -253,7 +252,7 @@ function getWalletProvider() {
 
 function requireContractAddress() {
   if (!CONTRACT_ADDRESS) {
-    throw new Error("缺少 GenLayer 合约地址：请配置 VITE_GENLAYER_CONTRACT_ADDRESS 后重新构建。");
+    throw new Error("Missing GenLayer contract address. Set VITE_GENLAYER_CONTRACT_ADDRESS and rebuild.");
   }
 }
 
