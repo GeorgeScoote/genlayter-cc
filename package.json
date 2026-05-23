@@ -1,0 +1,13 @@
+{
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build",
+    "api": "node server.js",
+    "deploy:contract": "node scripts/deploy-contract.mjs",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "genlayer-js": "^1.1.8",
+    "vite": "^8.0.11"
+  }
+}

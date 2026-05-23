@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Verdict Desk | GenLayer MVP</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 22 22" fill="none"><path d="M11 2L3 6.5V11C3 15.25 6.5 19.2 11 20C15.5 19.2 19 15.25 19 11V6.5L11 2Z" stroke="white" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 11L10.5 13.5L14.5 9" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div>
+            <p class="eyebrow">Powered by GenLayer</p>
+            <h1>Verdict Desk</h1>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="role-switcher" id="roleSwitcher">
+            <button class="segment active" type="button" data-role="publisher">🧑‍💼 Publisher</button>
+            <button class="segment" type="button" data-role="contractor">👷 Contractor</button>
+          </div>
+          <button class="primary-button" id="connectWallet" type="button">Connect Wallet</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="metrics" aria-label="任务概览">
+          <div>
+            <strong id="metricLocked">0 GEN</strong>
+            <span>Escrow Amount</span>
+          </div>
+          <div>
+            <strong id="metricOpen">0</strong>
+            <span>Pending</span>
+          </div>
+          <div>
+            <strong id="metricJudged">0</strong>
+            <span>Judged</span>
+          </div>
+        </section>
+
+        <section class="workspace">
+          <section class="left-column">
+            <section class="panel create-panel" id="createPanel">
+              <div class="section-heading">
+                <p class="eyebrow">Create</p>
+                <h2>Post Escrow Task</h2>
+              </div>
+              <form id="taskForm" class="task-form">
+                <label>
+                  Task Title
+                  <input id="taskTitle" name="title" type="text" placeholder="e.g. Design a SaaS Product Logo" minlength="5" maxlength="80" required />
+                  <small class="field-hint" id="titleHint">At least 5 characters, cannot be all digits</small>
+                </label>
+                <label>
+                  Acceptance Criteria
+                  <textarea
+                    id="taskCriteria"
+                    name="criteria"
+                    rows="4"
+                    placeholder="Describe deliverables, requirements, and failure conditions (min 50 chars)"
+                    minlength="50"
+                    maxlength="2000"
+                    required
+                  ></textarea>
+                  <small class="field-hint" id="criteriaHint">At least 50 characters</small>
+                </label>
+                <div class="form-grid">
+                  <label>
+                    Escrow Amount
+                    <input id="taskAmount" name="amount" type="number" min="0.1" step="0.1" value="25" required />
+                  </label>
+                  <label>
+                    Deadline
+                    <input id="taskDeadline" name="deadline" type="date" required />
+                  </label>
+                </div>
+                <button class="primary-button" type="submit" data-wallet-action>Create Task</button>
+              </form>
+            </section>
+
+            <section class="panel task-board" aria-label="托管任务">
+              <div class="board-header">
+                <div>
+                  <p class="eyebrow">Tasks</p>
+                  <h2>Task Queue</h2>
+                </div>
+                <div class="filters" role="group" aria-label="筛选任务">
+                  <button class="filter active" type="button" data-filter="all">All</button>
+                  <button class="filter" type="button" data-filter="submitted">Pending</button>
+                  <button class="filter" type="button" data-filter="judged">Judged</button>
+                </div>
+              </div>
+              <div class="task-list" id="taskList"></div>
+            </section>
+          </section>
+
+          <aside class="panel detail-panel" id="detailPanel" aria-label="任务详情">
+            <div class="empty-state">
+              <h2>Select a Task</h2>
+              <p>Submit a delivery to trigger GenLayer AI verdict.</p>
+            </div>
+          </aside>
+        </section>
+      </main>
+    </div>
+
+    <template id="taskCardTemplate">
+      <article class="task-card">
+        <div class="card-top">
+          <span class="status-badge"></span>
+          <span class="amount"></span>
+        </div>
+        <h3></h3>
+        <p class="criteria"></p>
+        <div class="card-foot">
+          <span class="deadline"></span>
+          <button class="text-button" type="button">View</button>
+        </div>
+      </article>
+    </template>
+
+    <script>
+      if (window.location.protocol === "file:") {
+        window.location.replace("http://127.0.0.1:4173/");
+        const status = document.querySelector("#walletStatus");
+        const connect = document.querySelector("#connectWallet");
+        if (status) {
+          status.textContent = "Wrong protocol: please open http://127.0.0.1:4173/";
+          status.classList.add("error");
+        }
+        if (connect) {
+          connect.textContent = "Wrong protocol";
+        }
+      }
+    </script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
