@@ -364,6 +364,11 @@ textarea {
   background: var(--accent-soft);
 }
 
+.status-badge.claimed {
+  color: #7c4dbd;
+  background: #f3eeff;
+}
+
 .status-badge.submitted {
   color: var(--amber);
   background: #fff1df;
@@ -499,6 +504,12 @@ textarea {
 .chain-line strong {
   margin: 0;
   color: var(--ink);
+}
+
+.addr {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
 }
 
 .chain-line span {

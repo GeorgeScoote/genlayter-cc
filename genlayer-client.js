@@ -16,9 +16,9 @@ export function hasRealContract() {
   return Boolean(CONTRACT_ADDRESS);
 }
 
+// ── Create task ──────────────────────────────────────────────────────────────
 export async function createChainTask({ task, wallet, network, provider }) {
   requireContractAddress();
-
   const writeClient = await createWriteClient({ wallet, network, provider });
   const txHash = await writeClient.writeContract({
     address: CONTRACT_ADDRESS,
@@ -26,18 +26,39 @@ export async function createChainTask({ task, wallet, network, provider }) {
     args: [task.id, task.title, task.criteria, String(task.amount), task.deadline],
     value: BigInt(0),
   });
-
   return {
-    ...mockChainRecord(network),
+    network,
     contractTaskId: task.id,
     createTxHash: txHash,
+    submitTxHash: null,
+    verdictTxHash: null,
     createStatus: "pending",
+    submitStatus: null,
+    verdictStatus: null,
   };
 }
 
+// ── Claim task ───────────────────────────────────────────────────────────────
+export async function claimChainTask({ task, wallet, network, provider }) {
+  requireContractAddress();
+  const writeClient = await createWriteClient({ wallet, network, provider });
+  const txHash = await writeClient.writeContract({
+    address: CONTRACT_ADDRESS,
+    functionName: "claim_task",
+    args: [task.id],
+    value: BigInt(0),
+  });
+  return {
+    ...(task.chainRecord || {}),
+    network,
+    claimTxHash: txHash,
+    claimStatus: "pending",
+  };
+}
+
+// ── Submit delivery ──────────────────────────────────────────────────────────
 export async function submitChainDelivery({ task, delivery, wallet, network, provider }) {
   requireContractAddress();
-
   const writeClient = await createWriteClient({ wallet, network, provider });
   const txHash = await writeClient.writeContract({
     address: CONTRACT_ADDRESS,
@@ -45,33 +66,17 @@ export async function submitChainDelivery({ task, delivery, wallet, network, pro
     args: [task.id, delivery],
     value: BigInt(0),
   });
-
   return {
-    ...task.chainRecord,
+    ...(task.chainRecord || {}),
     network,
     submitTxHash: txHash,
     submitStatus: "pending",
   };
 }
 
-export async function getChainTxStatus({ txHash, network }) {
-  const readClient = createReadClient(network);
-  const tx = await readClient.getTransaction({ hash: txHash });
-  const validatorResults = Array.isArray(tx?.consensus_data?.validators)
-    ? tx.consensus_data.validators.map((validator) => validator?.execution_result).filter(Boolean)
-    : [];
-
-  return {
-    status: normalizeTxStatus(tx),
-    statusName: tx?.statusName || "",
-    resultName: tx?.result_name || tx?.resultName || "",
-    validatorResults,
-  };
-}
-
+// ── Judge task ───────────────────────────────────────────────────────────────
 export async function judgeChainTask({ task, wallet, network, provider }) {
   requireContractAddress();
-
   const writeClient = await createWriteClient({ wallet, network, provider });
   const txHash = await writeClient.writeContract({
     address: CONTRACT_ADDRESS,
@@ -93,9 +98,10 @@ export async function judgeChainTask({ task, wallet, network, provider }) {
   const onchainTask = JSON.parse(String(taskJson));
   return {
     chainRecord: {
-      ...task.chainRecord,
+      ...(task.chainRecord || {}),
       network,
       verdictTxHash: txHash,
+      verdictStatus: "finalized",
     },
     verdict: {
       passed: Boolean(onchainTask.verdict_passed),
@@ -103,17 +109,32 @@ export async function judgeChainTask({ task, wallet, network, provider }) {
       reason: String(onchainTask.verdict_reason || ""),
       judgedAt: new Date().toISOString(),
     },
+    onchainCreator: onchainTask.creator || "",
+    onchainClaimedBy: onchainTask.claimed_by || "",
   };
 }
 
+// ── Poll tx status ───────────────────────────────────────────────────────────
+export async function getChainTxStatus({ txHash, network }) {
+  const readClient = createReadClient(network);
+  const tx = await readClient.getTransaction({ hash: txHash });
+  const validatorResults = Array.isArray(tx?.consensus_data?.validators)
+    ? tx.consensus_data.validators.map((v) => v?.execution_result).filter(Boolean)
+    : [];
+
+  return {
+    status: normalizeTxStatus(tx),
+    statusName: tx?.statusName || "",
+    resultName: tx?.result_name || tx?.resultName || "",
+    validatorResults,
+  };
+}
+
+// ── Internals ────────────────────────────────────────────────────────────────
 async function createWriteClient({ wallet, network, provider }) {
   const walletProvider = provider || getWalletProvider();
-  if (!walletProvider) {
-    throw new Error("Wallet provider is required for GenLayer writes.");
-  }
-  if (!wallet || !/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
-    throw new Error("Invalid wallet address.");
-  }
+  if (!walletProvider) throw new Error("Wallet provider is required for GenLayer writes.");
+  if (!wallet || !/^0x[a-fA-F0-9]{40}$/.test(wallet)) throw new Error("Invalid wallet address.");
 
   const client = createClient({
     chain: getChain(network),
@@ -139,7 +160,6 @@ async function waitForAcceptedTx({ txHash, network }) {
 
 function assertSuccessfulExecution(receipt) {
   if (!receipt?.txExecutionResultName) return;
-
   if (receipt.txExecutionResultName === ExecutionResult.FINISHED_WITH_ERROR) {
     throw new Error("GenLayer contract execution failed.");
   }
@@ -149,16 +169,13 @@ function normalizeTxStatus(tx) {
   const statusName = String(tx?.statusName || "").toLowerCase();
   const resultName = String(tx?.result_name || tx?.resultName || "").toLowerCase();
   const validatorResults = Array.isArray(tx?.consensus_data?.validators)
-    ? tx.consensus_data.validators.map((validator) => String(validator?.execution_result || "").toLowerCase())
+    ? tx.consensus_data.validators.map((v) => String(v?.execution_result || "").toLowerCase())
     : [];
 
   if (
     statusName === "finalized" &&
-    (resultName === "majority_agree" || validatorResults.some((result) => result === "success"))
-  ) {
-    return "finalized";
-  }
-
+    (resultName === "majority_agree" || validatorResults.some((r) => r === "success"))
+  ) return "finalized";
   if (statusName === "finalized") return "finalized";
   if (statusName === "accepted") return "accepted";
   if (statusName === "undetermined" || statusName === "pending" || !statusName) return "pending";
@@ -175,14 +192,9 @@ function createWalletProvider(network, walletProvider, walletAddress = "") {
       if (network !== "studionet" || payload?.method !== "eth_sendTransaction") {
         return walletProvider.request(payload);
       }
-
       const params = Array.isArray(payload.params) ? [...payload.params] : [];
       const tx = params[0] ? { ...params[0] } : {};
-
-      if (!tx.from && walletAddress) {
-        tx.from = walletAddress;
-      }
-
+      if (!tx.from && walletAddress) tx.from = walletAddress;
       const currentGas = hexToBigInt(tx.gas);
       if (!currentGas || currentGas < STUDIO_WALLET_GAS_FLOOR) {
         tx.gas = `0x${STUDIO_WALLET_GAS_FLOOR.toString(16)}`;
@@ -195,11 +207,7 @@ function createWalletProvider(network, walletProvider, walletAddress = "") {
 
 function hexToBigInt(value) {
   if (!value) return 0n;
-  try {
-    return BigInt(value);
-  } catch {
-    return 0n;
-  }
+  try { return BigInt(value); } catch { return 0n; }
 }
 
 async function switchWalletNetwork(network, walletProvider) {
@@ -207,43 +215,31 @@ async function switchWalletNetwork(network, walletProvider) {
   const chainId = `0x${chain.id.toString(16)}`;
   const currentChainId = await walletProvider.request({ method: "eth_chainId" });
   if (currentChainId === chainId) return;
-
   try {
-    await walletProvider.request({
-      method: "wallet_switchEthereumChain",
-      params: [{ chainId }],
-    });
+    await walletProvider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
   } catch (error) {
-    if (error?.code !== 4902) {
-      throw error;
-    }
-
+    if (error?.code !== 4902) throw error;
     await walletProvider.request({
       method: "wallet_addEthereumChain",
-      params: [
-        {
-          chainId,
-          chainName: chain.name,
-          nativeCurrency: chain.nativeCurrency,
-          rpcUrls: chain.rpcUrls.default.http,
-          blockExplorerUrls: chain.blockExplorers?.default?.url ? [chain.blockExplorers.default.url] : [],
-        },
-      ],
+      params: [{
+        chainId,
+        chainName: chain.name,
+        nativeCurrency: chain.nativeCurrency,
+        rpcUrls: chain.rpcUrls.default.http,
+        blockExplorerUrls: chain.blockExplorers?.default?.url ? [chain.blockExplorers.default.url] : [],
+      }],
     });
   }
 }
 
 function getWalletProvider() {
-  if (window.okxwallet) {
-    return window.okxwallet.ethereum || window.okxwallet;
-  }
-
+  if (window.okxwallet) return window.okxwallet.ethereum || window.okxwallet;
   const ethereum = window.ethereum;
   if (!ethereum) return null;
   if (Array.isArray(ethereum.providers)) {
     return (
-      ethereum.providers.find((provider) => provider.isMetaMask) ||
-      ethereum.providers.find((provider) => provider.isOkxWallet || provider.isOKExWallet || provider.isOKXWallet) ||
+      ethereum.providers.find((p) => p.isMetaMask) ||
+      ethereum.providers.find((p) => p.isOkxWallet || p.isOKExWallet || p.isOKXWallet) ||
       ethereum.providers[0]
     );
   }
@@ -254,14 +250,4 @@ function requireContractAddress() {
   if (!CONTRACT_ADDRESS) {
     throw new Error("Missing GenLayer contract address. Set VITE_GENLAYER_CONTRACT_ADDRESS and rebuild.");
   }
-}
-
-function mockChainRecord(network) {
-  return {
-    network,
-    contractTaskId: null,
-    createTxHash: null,
-    submitTxHash: null,
-    verdictTxHash: null,
-  };
 }

@@ -114,6 +114,7 @@ async function handleTasks(req, res, url) {
       delivery: "",
       verdict: null,
       creator: sanitizeText(body.creator || ""),
+      claimedBy: sanitizeText(body.claimedBy || ""),
       chainRecord: body.chainRecord || {
         network: sanitizeText(body.network || "bradbury"),
         contractTaskId: body.contractTaskId || null,
@@ -135,7 +136,7 @@ async function handleTasks(req, res, url) {
 
   if (req.method === "PATCH" && parts.length === 3 && taskId) {
     const body = await readBody(req);
-    const allowed = ["status", "delivery", "verdict", "submittedBy", "judgedBy", "chainRecord"];
+    const allowed = ["status", "delivery", "verdict", "claimedBy", "submittedBy", "judgedBy", "chainRecord"];
     const patch = {};
     allowed.forEach((key) => {
       if (Object.prototype.hasOwnProperty.call(body, key)) {
@@ -264,6 +265,7 @@ function taskToRow(task) {
   if (task.delivery !== undefined) row.delivery = task.delivery;
   if (task.verdict !== undefined) row.verdict = task.verdict;
   if (task.creator !== undefined) row.creator = task.creator;
+  if (task.claimedBy !== undefined) row.claimed_by = task.claimedBy;
   if (task.submittedBy !== undefined) row.submitted_by = task.submittedBy;
   if (task.judgedBy !== undefined) row.judged_by = task.judgedBy;
   if (task.chainRecord !== undefined) row.chain_record = task.chainRecord;
@@ -283,6 +285,7 @@ function rowToTask(row) {
     delivery: row.delivery || "",
     verdict: row.verdict,
     creator: row.creator,
+    claimedBy: row.claimed_by || "",
     submittedBy: row.submitted_by,
     judgedBy: row.judged_by,
     chainRecord: row.chain_record || {

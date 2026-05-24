@@ -1,4 +1,5 @@
 import {
+  claimChainTask,
   createChainTask,
   getChainTxStatus,
   hasRealContract,
@@ -6,34 +7,22 @@ import {
   submitChainDelivery,
 } from "./genlayer-client.js";
 
+// ── Network config ────────────────────────────────────────────────────────────
 const networks = {
-  studionet: {
-    label: "Studionet",
-    rpcUrl: "https://studio.genlayer.com/api",
-    chainId: 61999,
-    hexChainId: "0xf22f",
-  },
-  localnet: {
-    label: "Localnet",
-    rpcUrl: "http://localhost:4000/api",
-    chainId: 61127,
-    hexChainId: "0xeec7",
-  },
-  bradbury: {
-    label: "Bradbury",
-    rpcUrl: "https://rpc-bradbury.genlayer.com",
-    chainId: 4221,
-    hexChainId: "0x107d",
-  },
+  studionet: { label: "Studionet", rpcUrl: "https://studio.genlayer.com/api", chainId: 61999, hexChainId: "0xf22f" },
+  localnet:  { label: "Localnet",  rpcUrl: "http://localhost:4000/api",        chainId: 61127, hexChainId: "0xeec7" },
+  bradbury:  { label: "Bradbury",  rpcUrl: "https://rpc-bradbury.genlayer.com",chainId: 4221,  hexChainId: "0x107d" },
 };
 
 const statusMap = {
-  open: { label: "Open", className: "" },
-  submitted: { label: "Pending", className: "submitted" },
-  judged_pass: { label: "Passed", className: "judged-pass" },
-  judged_fail: { label: "Failed", className: "judged-fail" },
+  open:        { label: "Open",           className: "" },
+  claimed:     { label: "Claimed",        className: "claimed" },
+  submitted:   { label: "Pending Verdict",className: "submitted" },
+  judged_pass: { label: "Passed",         className: "judged-pass" },
+  judged_fail: { label: "Failed",         className: "judged-fail" },
 };
 
+// ── Demo seed tasks ───────────────────────────────────────────────────────────
 const initialTasks = [
   {
     id: crypto.randomUUID(),
@@ -44,8 +33,10 @@ const initialTasks = [
     deadline: nextDate(7),
     status: "submitted",
     delivery:
-      "https://example.com/logo-delivery - includes SVG, PNG, black & white versions, and a one-page brand usage guide.",
+      "https://example.com/logo-delivery — includes SVG, PNG, black & white versions, and a one-page brand usage guide.",
     verdict: null,
+    creator: "",
+    claimedBy: "",
     createdAt: new Date().toISOString(),
   },
   {
@@ -58,10 +49,13 @@ const initialTasks = [
     status: "open",
     delivery: "",
     verdict: null,
+    creator: "",
+    claimedBy: "",
     createdAt: new Date().toISOString(),
   },
 ];
 
+// ── App state ─────────────────────────────────────────────────────────────────
 const state = {
   network: "studionet",
   wallet: "",
@@ -70,79 +64,57 @@ const state = {
   selectedId: "",
   filter: "all",
   apiOnline: false,
-  role: "publisher",
 };
 
 const localAppUrl = "http://127.0.0.1:4173/";
 const announcedWallets = [];
 
+// ── DOM refs ──────────────────────────────────────────────────────────────────
 const dom = {
   connectWallet: document.querySelector("#connectWallet"),
-  walletStatus: null,
-  walletChoice: null,
-  openCreate: document.querySelector("#openCreate"),
-  createPanel: document.querySelector("#createPanel"),
-  taskForm: document.querySelector("#taskForm"),
-  taskTitle: document.querySelector("#taskTitle"),
-  taskCriteria: document.querySelector("#taskCriteria"),
-  taskAmount: document.querySelector("#taskAmount"),
-  taskDeadline: document.querySelector("#taskDeadline"),
-  taskList: document.querySelector("#taskList"),
-  taskTemplate: document.querySelector("#taskCardTemplate"),
-  detailPanel: document.querySelector("#detailPanel"),
-  filters: document.querySelectorAll("[data-filter]"),
-  metricLocked: document.querySelector("#metricLocked"),
-  metricOpen: document.querySelector("#metricOpen"),
-  metricJudged: document.querySelector("#metricJudged"),
-  roleSwitcher: document.querySelector("#roleSwitcher"),
-  titleHint: document.querySelector("#titleHint"),
-  criteriaHint: document.querySelector("#criteriaHint"),
-  submitBtn: null,
+  openCreate:    document.querySelector("#openCreate"),
+  createPanel:   document.querySelector("#createPanel"),
+  taskForm:      document.querySelector("#taskForm"),
+  taskTitle:     document.querySelector("#taskTitle"),
+  taskCriteria:  document.querySelector("#taskCriteria"),
+  taskAmount:    document.querySelector("#taskAmount"),
+  taskDeadline:  document.querySelector("#taskDeadline"),
+  taskList:      document.querySelector("#taskList"),
+  taskTemplate:  document.querySelector("#taskCardTemplate"),
+  detailPanel:   document.querySelector("#detailPanel"),
+  filters:       document.querySelectorAll("[data-filter]"),
+  metricLocked:  document.querySelector("#metricLocked"),
+  metricOpen:    document.querySelector("#metricOpen"),
+  metricJudged:  document.querySelector("#metricJudged"),
+  titleHint:     document.querySelector("#titleHint"),
+  criteriaHint:  document.querySelector("#criteriaHint"),
+  submitBtn:     null,
 };
 
-const TITLE_MIN = 5;
-const TITLE_MAX = 80;
-const CRITERIA_MIN = 50;
-const CRITERIA_MAX = 2000;
+// ── Validation ────────────────────────────────────────────────────────────────
+const TITLE_MIN = 5, TITLE_MAX = 80, CRITERIA_MIN = 50, CRITERIA_MAX = 2000;
 
 function validateTitle(raw) {
-  const value = String(raw || "").trim();
-  if (!value) return { ok: false, msg: "Title is required" };
-  if (value.length < TITLE_MIN) {
-    return { ok: false, msg: `Title too short (${value.length}/${TITLE_MIN})` };
-  }
-  if (value.length > TITLE_MAX) {
-    return { ok: false, msg: `Title too long (${value.length}/${TITLE_MAX})` };
-  }
-  const lettersOnly = value.replace(/[\s\d\W_]/g, "");
-  if (lettersOnly.length === 0) {
-    return { ok: false, msg: "Title cannot be all digits or symbols" };
-  }
-  const uniqueChars = new Set(value.replace(/\s/g, "")).size;
-  if (uniqueChars < 3) {
-    return { ok: false, msg: "Title looks like spam" };
-  }
-  return { ok: true, msg: `${value.length} chars` };
+  const v = String(raw || "").trim();
+  if (!v) return { ok: false, msg: "Title is required" };
+  if (v.length < TITLE_MIN) return { ok: false, msg: `Title too short (${v.length}/${TITLE_MIN})` };
+  if (v.length > TITLE_MAX) return { ok: false, msg: `Title too long (${v.length}/${TITLE_MAX})` };
+  if (!v.replace(/[\s\d\W_]/g, "").length) return { ok: false, msg: "Title cannot be all digits or symbols" };
+  if (new Set(v.replace(/\s/g, "")).size < 3) return { ok: false, msg: "Title looks like spam" };
+  return { ok: true, msg: `${v.length} chars` };
 }
 
 function validateCriteria(raw) {
-  const value = String(raw || "").trim();
-  if (!value) return { ok: false, msg: "Criteria is required" };
-  if (value.length < CRITERIA_MIN) {
-    return { ok: false, msg: `Criteria too short (${value.length}/${CRITERIA_MIN})` };
-  }
-  if (value.length > CRITERIA_MAX) {
-    return { ok: false, msg: `Criteria too long (${value.length}/${CRITERIA_MAX})` };
-  }
-  const uniqueChars = new Set(value.replace(/\s/g, "")).size;
-  if (uniqueChars < 8) {
-    return { ok: false, msg: "Criteria looks like spam" };
-  }
-  return { ok: true, msg: `${value.length} chars` };
+  const v = String(raw || "").trim();
+  if (!v) return { ok: false, msg: "Criteria is required" };
+  if (v.length < CRITERIA_MIN) return { ok: false, msg: `Criteria too short (${v.length}/${CRITERIA_MIN})` };
+  if (v.length > CRITERIA_MAX) return { ok: false, msg: `Criteria too long (${v.length}/${CRITERIA_MAX})` };
+  if (new Set(v.replace(/\s/g, "")).size < 8) return { ok: false, msg: "Criteria looks like spam" };
+  return { ok: true, msg: `${v.length} chars` };
 }
 
 function updateFormValidity() {
-  const titleResult = validateTitle(dom.taskTitle?.value);
+  const titleResult    = validateTitle(dom.taskTitle?.value);
   const criteriaResult = validateCriteria(dom.taskCriteria?.value);
 
   if (dom.titleHint) {
@@ -157,15 +129,25 @@ function updateFormValidity() {
   }
 
   const allValid = titleResult.ok && criteriaResult.ok;
-  if (dom.submitBtn && state.wallet) {
-    dom.submitBtn.disabled = !allValid;
-  }
+  if (dom.submitBtn && state.wallet) dom.submitBtn.disabled = !allValid;
   return { titleResult, criteriaResult, allValid };
 }
 
+// ── Wallet role helpers ───────────────────────────────────────────────────────
+function isCreator(task) {
+  if (!state.wallet || !task.creator) return false;
+  return task.creator.toLowerCase() === state.wallet.toLowerCase();
+}
+
+function isClaimer(task) {
+  if (!state.wallet || !task.claimedBy) return false;
+  return task.claimedBy.toLowerCase() === state.wallet.toLowerCase();
+}
+
+// ── EIP-6963 wallet detection ─────────────────────────────────────────────────
 window.addEventListener("eip6963:announceProvider", (event) => {
   const provider = event.detail?.provider;
-  if (provider && !announcedWallets.some((wallet) => wallet.provider === provider)) {
+  if (provider && !announcedWallets.some((w) => w.provider === provider)) {
     announcedWallets.push({
       provider,
       name: event.detail?.info?.name || labelWalletProvider(provider),
@@ -176,6 +158,7 @@ window.addEventListener("eip6963:announceProvider", (event) => {
 });
 window.dispatchEvent(new Event("eip6963:requestProvider"));
 
+// ── Boot ──────────────────────────────────────────────────────────────────────
 boot();
 
 async function boot() {
@@ -187,30 +170,12 @@ async function boot() {
 }
 
 function bindEvents() {
-  dom.filters.forEach((button) => {
-    button.addEventListener("click", () => {
-      state.filter = button.dataset.filter;
-      renderTasks();
-    });
+  dom.filters.forEach((btn) => {
+    btn.addEventListener("click", () => { state.filter = btn.dataset.filter; renderTasks(); });
   });
 
   dom.connectWallet.addEventListener("click", connectWallet);
 
-  if (dom.roleSwitcher) {
-    dom.roleSwitcher.querySelectorAll("[data-role]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.role = btn.dataset.role;
-        dom.roleSwitcher.querySelectorAll("[data-role]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        renderCreatePanel();
-        renderDetail();
-      });
-    });
-  }
-  dom.walletChoice?.addEventListener("change", () => {
-    state.walletProviderKey = dom.walletChoice.value;
-    renderNetwork();
-  });
   if (dom.openCreate) {
     dom.openCreate.addEventListener("click", () => {
       if (!requireWallet()) return;
@@ -219,73 +184,49 @@ function bindEvents() {
     });
   }
 
-  dom.taskForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    createTask();
-  });
-
+  dom.taskForm.addEventListener("submit", (e) => { e.preventDefault(); createTask(); });
   dom.submitBtn = dom.taskForm.querySelector('button[type="submit"]');
   dom.taskTitle?.addEventListener("input", updateFormValidity);
   dom.taskCriteria?.addEventListener("input", updateFormValidity);
   updateFormValidity();
 }
 
-function renderCreatePanel() {
-  const panel = document.querySelector("#createPanel");
-  if (!panel) return;
-  panel.style.display = state.role === "publisher" ? "" : "none";
-}
-
+// ── Render ────────────────────────────────────────────────────────────────────
 function render() {
   renderNetwork();
   renderMetrics();
   renderTasks();
   renderDetail();
-  renderCreatePanel();
   syncWalletLockedControls();
   updateFormValidity();
 }
 
 function renderNetwork() {
-  const wallets = getWalletOptions();
-  const wallet = getSelectedWallet(wallets);
-  syncWalletChoice(wallets);
-  const wrongProtocol = isUnsupportedProtocol();
-  dom.connectWallet.textContent = wrongProtocol
+  const wallets     = getWalletOptions();
+  const wallet      = getSelectedWallet(wallets);
+  const wrongProto  = isUnsupportedProtocol();
+  dom.connectWallet.textContent = wrongProto
     ? "Wrong protocol"
     : state.wallet
       ? shortAddress(state.wallet)
       : wallet
         ? "Connect Wallet"
         : "No wallet detected";
-  if (dom.walletStatus) {
-    dom.walletStatus.textContent = wrongProtocol
-      ? `Opened via file:// — please use ${localAppUrl}`
-      : state.wallet
-        ? `Connected to ${wallet?.name || "wallet"} (${shortAddress(state.wallet)})`
-        : wallet
-          ? `${wallet.name} detected, click to connect`
-          : "MetaMask or OKX Wallet not detected.";
-    dom.walletStatus.classList.toggle("error", wrongProtocol || (!state.wallet && !wallet));
-  }
 }
 
 function syncWalletLockedControls() {
   const locked = !state.wallet;
-  dom.taskForm.querySelectorAll("input, textarea, button").forEach((control) => {
-    control.disabled = locked;
-  });
+  dom.taskForm.querySelectorAll("input, textarea, button").forEach((el) => { el.disabled = locked; });
 }
 
 function renderMetrics() {
-  const locked = state.tasks
-    .filter((task) => !task.status.startsWith("judged"))
-    .reduce((sum, task) => sum + Number(task.amount), 0);
-  const open = state.tasks.filter((task) => task.status === "submitted").length;
-  const judged = state.tasks.filter((task) => task.status.startsWith("judged")).length;
-
+  const locked  = state.tasks
+    .filter((t) => !t.status.startsWith("judged"))
+    .reduce((s, t) => s + Number(t.amount), 0);
+  const pending = state.tasks.filter((t) => t.status === "submitted").length;
+  const judged  = state.tasks.filter((t) => t.status.startsWith("judged")).length;
   dom.metricLocked.textContent = `${trimNumber(locked)} GEN`;
-  dom.metricOpen.textContent = String(open);
+  dom.metricOpen.textContent   = String(pending);
   dom.metricJudged.textContent = String(judged);
 }
 
@@ -302,45 +243,30 @@ function renderTasks() {
   }
 
   tasks.forEach((task) => {
-    const node = dom.taskTemplate.content.firstElementChild.cloneNode(true);
+    const node   = dom.taskTemplate.content.firstElementChild.cloneNode(true);
     const status = statusMap[task.status] || statusMap.open;
-    const badge = node.querySelector(".status-badge");
+    const badge  = node.querySelector(".status-badge");
 
     node.classList.toggle("active", task.id === state.selectedId);
     badge.textContent = status.label;
-    if (status.className) {
-      badge.classList.add(status.className);
-    }
-    node.querySelector(".amount").textContent = `${trimNumber(task.amount)} GEN`;
-    node.querySelector("h3").textContent = task.title;
+    if (status.className) badge.classList.add(status.className);
+    node.querySelector(".amount").textContent  = `${trimNumber(task.amount)} GEN`;
+    node.querySelector("h3").textContent       = task.title;
     node.querySelector(".criteria").textContent = task.criteria;
     node.querySelector(".deadline").textContent = `Due ${task.deadline}`;
-    node.querySelector("button").addEventListener("click", () => {
-      state.selectedId = task.id;
-      renderTasks();
-      renderDetail();
-    });
-    node.addEventListener("click", (event) => {
-      if (event.target.tagName !== "BUTTON") {
-        state.selectedId = task.id;
-        renderTasks();
-        renderDetail();
-      }
-    });
 
+    const select = () => { state.selectedId = task.id; renderTasks(); renderDetail(); };
+    node.querySelector("button").addEventListener("click", select);
+    node.addEventListener("click", (e) => { if (e.target.tagName !== "BUTTON") select(); });
     dom.taskList.append(node);
   });
 
-  dom.filters.forEach((button) => {
-    button.classList.toggle("active", button.dataset.filter === state.filter);
-  });
+  dom.filters.forEach((btn) => btn.classList.toggle("active", btn.dataset.filter === state.filter));
 }
 
 function renderDetail() {
   const task = selectedTask();
-  if (!task) {
-    return;
-  }
+  if (!task) return;
 
   const status = statusMap[task.status] || statusMap.open;
   dom.detailPanel.innerHTML = `
@@ -360,6 +286,14 @@ function renderDetail() {
           <span>Deadline</span>
           <strong>${escapeHtml(task.deadline)}</strong>
         </div>
+        <div>
+          <span>Publisher</span>
+          <strong class="addr">${task.creator ? shortAddress(task.creator) : "—"}</strong>
+        </div>
+        <div>
+          <span>Contractor</span>
+          <strong class="addr">${task.claimedBy ? shortAddress(task.claimedBy) : "Not claimed yet"}</strong>
+        </div>
       </div>
 
       ${renderDeliverySection(task)}
@@ -370,24 +304,22 @@ function renderDetail() {
 
   const deliveryForm = dom.detailPanel.querySelector("#deliveryForm");
   if (deliveryForm) {
-    deliveryForm.addEventListener("submit", (event) => {
-      event.preventDefault();
+    deliveryForm.addEventListener("submit", (e) => {
+      e.preventDefault();
       submitDelivery(task.id, new FormData(deliveryForm).get("delivery"));
     });
   }
 
-  const judgeButton = dom.detailPanel.querySelector("#judgeTask");
-  if (judgeButton) {
-    judgeButton.addEventListener("click", () => judgeTask(task.id));
-  }
-
-  const refreshChainButton = dom.detailPanel.querySelector("#refreshChainStatus");
-  if (refreshChainButton) {
-    refreshChainButton.addEventListener("click", () => refreshTaskChainStatus(task.id, { notify: true }));
-  }
+  dom.detailPanel.querySelector("#claimTask")?.addEventListener("click",  () => claimTask(task.id));
+  dom.detailPanel.querySelector("#judgeTask")?.addEventListener("click",  () => judgeTask(task.id));
+  dom.detailPanel.querySelector("#refreshChainStatus")?.addEventListener("click", () =>
+    refreshTaskChainStatus(task.id, { notify: true })
+  );
 }
 
+// ── Detail sub-sections ───────────────────────────────────────────────────────
 function renderDeliverySection(task) {
+  // Already has delivery – show it (all statuses past "submitted")
   if (task.delivery) {
     return `
       <div class="verdict-box">
@@ -396,41 +328,66 @@ function renderDeliverySection(task) {
       </div>
     `;
   }
-  if (state.role === "contractor" && task.status === "open") {
+
+  // No wallet
+  if (!state.wallet) {
+    return `<p class="locked-note">Connect wallet to interact with this task.</p>`;
+  }
+
+  // Open task
+  if (task.status === "open") {
+    if (isCreator(task)) {
+      return `<p class="locked-note">Waiting for a contractor to submit a delivery.</p>`;
+    }
+    // Contractor: submit directly (contract allows claim+submit in one step)
     return `
       <form class="delivery-form" id="deliveryForm">
         <label>
           Submit Delivery
-          <textarea name="delivery" rows="4" placeholder="Enter delivery link or description, e.g. https://..." required></textarea>
+          <textarea name="delivery" rows="4"
+            placeholder="Paste a link or describe the completed work…" required></textarea>
         </label>
-        <button class="primary-button" type="submit">Submit</button>
+        <button class="primary-button" type="submit">Submit Delivery</button>
       </form>
     `;
   }
 
-  const disabled = state.wallet ? "" : "disabled";
-  return `
-    ${state.wallet ? "" : `<p class="locked-note">Connect wallet to submit.</p>`}
-    <form class="delivery-form" id="deliveryForm">
-      <label>
-        Submit link or description
-        <textarea name="delivery" rows="4" placeholder="Paste delivery link or describe the completed work" required ${disabled}></textarea>
-      </label>
-      <button class="secondary-button" type="submit" ${disabled}>Submit</button>
-    </form>
-  `;
+  // Claimed task
+  if (task.status === "claimed") {
+    if (isCreator(task)) {
+      return `<p class="locked-note">Task claimed by ${shortAddress(task.claimedBy)} — waiting for their delivery.</p>`;
+    }
+    if (isClaimer(task)) {
+      return `
+        <form class="delivery-form" id="deliveryForm">
+          <label>
+            Submit Your Delivery
+            <textarea name="delivery" rows="4"
+              placeholder="Paste a link or describe the completed work…" required></textarea>
+          </label>
+          <button class="primary-button" type="submit">Submit Delivery</button>
+        </form>
+      `;
+    }
+    return `<p class="locked-note">Task is claimed by another contractor.</p>`;
+  }
+
+  return "";
 }
 
 function renderVerdict(task) {
+  // Show completed verdict
   if (task.verdict) {
-    const className = task.verdict.passed ? "pass" : "fail";
-    const action = task.verdict.passed ? "Escrow released to contractor" : "Escrow refunded to publisher";
+    const cls    = task.verdict.passed ? "pass" : "fail";
+    const action = task.verdict.passed
+      ? "✓ Escrow released to contractor"
+      : "✗ Escrow refunded to publisher";
     return `
-      <div class="verdict-box ${className}">
+      <div class="verdict-box ${cls}">
         <div class="verdict-header">
           <div>
-            <span>GenLayer Verdict</span>
-            <strong>${task.verdict.passed ? "Passed" : "Failed"} · ${task.verdict.confidence}%</strong>
+            <span>GenLayer AI Verdict</span>
+            <strong>${task.verdict.passed ? "Passed" : "Failed"} · ${task.verdict.confidence}% confidence</strong>
           </div>
           <span class="status-badge ${task.verdict.passed ? "judged-pass" : "judged-fail"}">${action}</span>
         </div>
@@ -439,21 +396,33 @@ function renderVerdict(task) {
     `;
   }
 
-  if (!task.delivery) {
-    return "";
+  if (task.status !== "submitted") return "";
+
+  if (!state.wallet) {
+    return `<p class="locked-note">Connect wallet to trigger the verdict.</p>`;
   }
 
-  return `
-    ${state.wallet ? "" : `<p class="locked-note">Connect wallet to trigger verdict.</p>`}
-    ${state.role === "publisher" ? `<button class="primary-button" id="judgeTask" type="button" ${state.wallet ? "" : "disabled"}>Trigger GenLayer Verdict</button>` : ""}
-  `;
+  if (isCreator(task)) {
+    return `
+      <button class="primary-button" id="judgeTask" type="button">
+        Trigger GenLayer Verdict
+      </button>
+    `;
+  }
+
+  if (isClaimer(task)) {
+    return `<p class="locked-note">Delivery submitted — waiting for the publisher to trigger the verdict.</p>`;
+  }
+
+  return `<p class="locked-note">Awaiting verdict from the publisher.</p>`;
 }
 
 function renderChainRecord(task) {
   const record = task.chainRecord || {};
   const hashes = [
-    ["Create Tx", record.createTxHash, record.createStatus],
-    ["Submit Tx", record.submitTxHash, record.submitStatus],
+    ["Create Tx",  record.createTxHash,  record.createStatus],
+    ["Claim Tx",   record.claimTxHash,   record.claimStatus],
+    ["Submit Tx",  record.submitTxHash,  record.submitStatus],
     ["Verdict Tx", record.verdictTxHash, record.verdictStatus],
   ].filter(([, hash]) => hash);
 
@@ -463,27 +432,27 @@ function renderChainRecord(task) {
     <div class="verdict-box">
       <div class="chain-header">
         <span>On-chain Record</span>
-        <button class="text-button" id="refreshChainStatus" type="button">Check Chain Status</button>
+        <button class="text-button" id="refreshChainStatus" type="button">Check Status</button>
       </div>
-      ${hashes
-        .map(
-          ([label, hash, status]) =>
-            `<p class="chain-line"><strong>${label}</strong><span>${escapeHtml(shortHash(hash))}${status ? ` · ${escapeHtml(formatChainStatus(status))}` : ""}</span></p>`,
-        )
-        .join("")}
+      ${hashes.map(([label, hash, status]) =>
+        `<p class="chain-line">
+           <strong>${label}</strong>
+           <span>${escapeHtml(shortHash(hash))}${status ? ` · ${escapeHtml(formatChainStatus(status))}` : ""}</span>
+         </p>`
+      ).join("")}
     </div>
   `;
 }
 
+// ── Wallet ────────────────────────────────────────────────────────────────────
 async function restoreConnectedWallet() {
   const wallet = getSelectedWallet();
   if (!wallet) return;
-
   try {
     const accounts = await wallet.provider.request({ method: "eth_accounts" });
     state.wallet = accounts[0] || "";
-    wallet.provider.on?.("accountsChanged", (accounts) => {
-      state.wallet = accounts[0] || "";
+    wallet.provider.on?.("accountsChanged", (accs) => {
+      state.wallet = accs[0] || "";
       render();
       toast(state.wallet ? "Wallet account updated." : "Wallet disconnected.");
     });
@@ -506,7 +475,7 @@ async function connectWallet() {
     state.wallet = accounts[0] || "";
     state._walletProvider = provider;
     render();
-    toast("MetaMask connected.");
+    toast("Wallet connected.");
   } catch (error) {
     toast(error?.message || "Wallet connection cancelled.");
   }
@@ -524,97 +493,111 @@ function getMetaMaskProvider() {
   return null;
 }
 
+// ── Actions ───────────────────────────────────────────────────────────────────
 async function createTask() {
   if (!requireWallet()) return;
-
   const { titleResult, criteriaResult, allValid } = updateFormValidity();
   if (!allValid) {
-    if (!titleResult.ok) {
-      toast(titleResult.msg);
-      dom.taskTitle?.focus();
-    } else if (!criteriaResult.ok) {
-      toast(criteriaResult.msg);
-      dom.taskCriteria?.focus();
-    }
+    toast(!titleResult.ok ? titleResult.msg : criteriaResult.msg);
+    (!titleResult.ok ? dom.taskTitle : dom.taskCriteria)?.focus();
     return;
   }
 
   const draft = {
-    id: crypto.randomUUID(),
-    title: dom.taskTitle.value.trim(),
+    id:       crypto.randomUUID(),
+    title:    dom.taskTitle.value.trim(),
     criteria: dom.taskCriteria.value.trim(),
-    amount: Number(dom.taskAmount.value),
+    amount:   Number(dom.taskAmount.value),
     deadline: dom.taskDeadline.value,
-    creator: state.wallet,
-    network: state.network,
-    contractTaskId: null,
-    createTxHash: null,
+    creator:  state.wallet,
+    network:  state.network,
   };
 
   let chainRecord;
   try {
-    toast(`Connecting to ${networks[state.network].label}, sending create_task...`);
+    toast(`Connecting to ${networks[state.network].label}, sending create_task…`);
     chainRecord = await createChainTask({
-      task: draft,
-      wallet: state.wallet,
-      network: state.network,
-      provider: getWalletProvider(),
+      task: draft, wallet: state.wallet, network: state.network, provider: getWalletProvider(),
     });
-    draft.chainRecord = chainRecord;
-    draft.contractTaskId = chainRecord.contractTaskId;
-    draft.createTxHash = chainRecord.createTxHash;
   } catch (error) {
     toast(error.message || "Failed to create on-chain task.");
     return;
   }
 
-  const fallbackTask = {
+  const task = {
     ...draft,
-    status: "open",
-    delivery: "",
-    verdict: null,
+    status:    "open",
+    delivery:  "",
+    verdict:   null,
+    claimedBy: "",
     chainRecord,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 
-  const task = await createTaskRecord(draft, fallbackTask);
-  state.tasks.unshift(task);
-  state.selectedId = task.id;
+  const saved = await createTaskRecord(draft, task);
+  state.tasks.unshift(saved);
+  state.selectedId = saved.id;
   dom.taskForm.reset();
   dom.taskDeadline.value = nextDate(10);
   render();
   toast("Task created. Transaction pending on-chain.");
-  window.setTimeout(() => refreshTaskChainStatus(task.id), 3000);
+  window.setTimeout(() => refreshTaskChainStatus(saved.id), 3000);
+}
+
+async function claimTask(taskId) {
+  if (!requireWallet()) return;
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  if (isCreator(task)) { toast("You cannot claim your own task."); return; }
+
+  try {
+    toast("Sending claim_task transaction…");
+    const chainRecord = await claimChainTask({
+      task, wallet: state.wallet, network: state.network, provider: getWalletProvider(),
+    });
+    task.claimedBy = state.wallet;
+    task.status    = "claimed";
+    task.chainRecord = chainRecord;
+    task.updatedAt = new Date().toISOString();
+  } catch (error) {
+    toast(error.message || "Failed to claim task on-chain.");
+    return;
+  }
+
+  await updateTaskRecord(task.id, { claimedBy: task.claimedBy, status: task.status, chainRecord: task.chainRecord });
+  render();
+  toast("Task claimed. You can now submit your delivery.");
 }
 
 async function submitDelivery(taskId, delivery) {
   if (!requireWallet()) return;
-
-  const task = state.tasks.find((item) => item.id === taskId);
+  const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return;
+  if (isCreator(task)) { toast("Publishers cannot submit deliveries."); return; }
 
-  task.delivery = String(delivery).trim();
-  task.status = "submitted";
-  task.submittedBy = state.wallet;
+  const trimmed = String(delivery).trim();
+  if (!trimmed) { toast("Delivery cannot be empty."); return; }
+
   try {
+    toast("Sending submit_work transaction…");
     task.chainRecord = await submitChainDelivery({
-      task,
-      delivery: task.delivery,
-      wallet: state.wallet,
-      network: state.network,
-      provider: getWalletProvider(),
+      task, delivery: trimmed, wallet: state.wallet, network: state.network, provider: getWalletProvider(),
     });
   } catch (error) {
-    toast(error.message || "Failed to submit on-chain delivery.");
+    toast(error.message || "Failed to submit delivery on-chain.");
     return;
   }
-  task.updatedAt = new Date().toISOString();
+
+  task.delivery    = trimmed;
+  task.status      = "submitted";
+  task.claimedBy   = state.wallet;
+  task.submittedBy = state.wallet;
+  task.updatedAt   = new Date().toISOString();
+
   await updateTaskRecord(task.id, {
-    delivery: task.delivery,
-    status: task.status,
-    submittedBy: task.submittedBy,
-    chainRecord: task.chainRecord,
+    delivery: task.delivery, status: task.status,
+    claimedBy: task.claimedBy, submittedBy: task.submittedBy, chainRecord: task.chainRecord,
   });
   render();
   toast("Delivery submitted. Transaction pending on-chain.");
@@ -623,203 +606,56 @@ async function submitDelivery(taskId, delivery) {
 
 async function judgeTask(taskId) {
   if (!requireWallet()) return;
-
-  const task = state.tasks.find((item) => item.id === taskId);
+  const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return;
+  if (!isCreator(task)) { toast("Only the publisher can trigger the verdict."); return; }
 
-  let chainResult;
   try {
-    chainResult = await judgeChainTask({
-      task,
-      wallet: state.wallet,
-      network: state.network,
-      provider: getWalletProvider(),
+    toast("Triggering AI verdict on GenLayer… this may take a minute.");
+    const chainResult = await judgeChainTask({
+      task, wallet: state.wallet, network: state.network, provider: getWalletProvider(),
     });
+
+    const verdict = chainResult.verdict || simulateVerdict(task);
+    task.verdict     = { ...verdict, source: hasRealContract() ? "genlayer" : "mock" };
+    task.status      = verdict.passed ? "judged_pass" : "judged_fail";
+    task.judgedBy    = state.wallet;
+    task.chainRecord = chainResult.chainRecord;
   } catch (error) {
-    toast(error.message || "On-chain verdict failed.");
-    return;
+    // Fallback to local simulation if contract call fails
+    const simulated  = simulateVerdict(task);
+    task.verdict     = { ...simulated, source: "mock" };
+    task.status      = simulated.passed ? "judged_pass" : "judged_fail";
+    task.judgedBy    = state.wallet;
+    toast(`On-chain verdict failed, used simulation. (${error.message})`);
   }
 
-  const result = chainResult.verdict || simulateVerdict(task);
-  task.verdict = {
-    ...result,
-    source: hasRealContract() ? "genlayer" : "mock",
-  };
-  task.status = result.passed ? "judged_pass" : "judged_fail";
-  task.judgedBy = state.wallet;
-  task.chainRecord = chainResult.chainRecord;
   task.updatedAt = new Date().toISOString();
   await updateTaskRecord(task.id, {
-    verdict: task.verdict,
-    status: task.status,
-    judgedBy: task.judgedBy,
-    chainRecord: task.chainRecord,
+    verdict: task.verdict, status: task.status,
+    judgedBy: task.judgedBy, chainRecord: task.chainRecord,
   });
   render();
   toast("Verdict complete.");
 }
 
-function requireWallet() {
-  if (state.wallet) return true;
-  toast("Please connect your wallet first.");
-  dom.connectWallet.focus();
-  return false;
-}
-
-function getWalletProvider() {
-  return getSelectedWallet()?.provider || null;
-}
-
-function getWalletOptions() {
-  const wallets = [];
-  announcedWallets.forEach((wallet) => {
-    addWalletOption(wallets, wallet.provider, wallet.name, wallet.rdns);
-  });
-
-  if (window.okxwallet) {
-    addWalletOption(wallets, window.okxwallet.ethereum || window.okxwallet, "OKX Wallet", "com.okx.wallet");
-  }
-
-  const ethereum = window.ethereum;
-  if (ethereum) {
-    if (Array.isArray(ethereum.providers)) {
-      ethereum.providers.forEach((provider) => addWalletOption(wallets, provider));
-    } else {
-      addWalletOption(wallets, ethereum);
-    }
-  }
-
-  return wallets.sort((a, b) => walletPriority(a) - walletPriority(b));
-}
-
-function addWalletOption(wallets, provider, name = "", rdns = "") {
-  if (!provider?.request || wallets.some((wallet) => wallet.provider === provider)) return;
-  if (!provider.isMetaMask || provider.isPhantom || provider.isKeplr || provider._keplr) return;
-  const key = walletKey(provider, name, rdns, wallets.length);
-  if (wallets.some((wallet) => wallet.key === key)) return;
-  const wallet = {
-    provider,
-    name: name || labelWalletProvider(provider),
-    key,
-  };
-  wallets.push(wallet);
-}
-
-function getSelectedWallet(wallets = getWalletOptions()) {
-  if (!wallets.length) return null;
-  const selected = wallets.find((wallet) => wallet.key === state.walletProviderKey);
-  if (selected) return selected;
-  state.walletProviderKey = wallets[0].key;
-  return wallets[0];
-}
-
-function syncWalletChoice(wallets) {
-  if (!dom.walletChoice) return;
-  dom.walletChoice.replaceChildren();
-
-  if (!wallets.length) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = "No wallet detected";
-    dom.walletChoice.append(option);
-    dom.walletChoice.disabled = true;
-    return;
-  }
-
-  dom.walletChoice.disabled = false;
-  wallets.forEach((wallet) => {
-    const option = document.createElement("option");
-    option.value = wallet.key;
-    option.textContent = wallet.name;
-    option.selected = wallet.key === state.walletProviderKey;
-    dom.walletChoice.append(option);
-  });
-}
-
-function labelWalletProvider(provider) {
-  if (provider?.isMetaMask) return "MetaMask";
-  if (provider?.isOkxWallet || provider?.isOKExWallet || provider?.isOKXWallet) return "OKX Wallet";
-  return "Injected Wallet";
-}
-
-function walletKey(provider, name, rdns, index) {
-  if (provider?.isMetaMask) return "metamask";
-  if (provider?.isOkxWallet || provider?.isOKExWallet || provider?.isOKXWallet || /okx/i.test(`${name} ${rdns}`)) {
-    return "okx";
-  }
-  return `${rdns || name || "wallet"}-${index}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-}
-
-function walletPriority(wallet) {
-  if (wallet.key === "metamask") return 1;
-  if (wallet.key === "okx") return 2;
-  return 10;
-}
-
-function isUnsupportedProtocol() {
-  return window.location.protocol === "file:";
-}
-
-function simulateVerdict(task) {
-  const criteriaWords = tokenize(task.criteria);
-  const deliveryWords = tokenize(task.delivery);
-  const matched = criteriaWords.filter((word) => deliveryWords.includes(word));
-  const score = criteriaWords.length ? matched.length / criteriaWords.length : 0;
-  const hasLink = /^https?:\/\//i.test(task.delivery) || task.delivery.length > 28;
-  const passed = score >= 0.18 || hasLink;
-  const confidence = Math.min(96, Math.max(58, Math.round(score * 100 + (hasLink ? 22 : 8))));
-
-  return {
-    passed,
-    confidence,
-    reason: passed
-      ? "Delivery covers the key acceptance criteria and provides verifiable evidence. Validators recommend releasing the escrow."
-      : "Delivery does not sufficiently match the acceptance criteria and lacks verifiable evidence. Validators recommend withholding the escrow.",
-    judgedAt: new Date().toISOString(),
-  };
-}
-
-function filteredTasks() {
-  if (state.filter === "submitted") {
-    return state.tasks.filter((task) => task.status === "submitted");
-  }
-  if (state.filter === "judged") {
-    return state.tasks.filter((task) => task.status.startsWith("judged"));
-  }
-  return state.tasks;
-}
-
-function selectedTask() {
-  return state.tasks.find((task) => task.id === state.selectedId) || state.tasks[0];
-}
-
-async function refreshTasks() {
-  state.tasks = await loadTasks();
-  if (!state.selectedId || !state.tasks.some((task) => task.id === state.selectedId)) {
-    state.selectedId = state.tasks[0]?.id || "";
-  }
-  render();
-  refreshPendingChainStatuses();
-}
-
+// ── Chain status polling ──────────────────────────────────────────────────────
 async function refreshPendingChainStatuses() {
   if (!hasRealContract()) return;
-
-  const pendingTasks = state.tasks.filter((task) => hasUnfinalizedChainStatus(task));
-  for (const task of pendingTasks.slice(0, 4)) {
-    await refreshTaskChainStatus(task.id);
-  }
+  const pending = state.tasks.filter(hasUnfinalizedChainStatus);
+  for (const task of pending.slice(0, 4)) await refreshTaskChainStatus(task.id);
 }
 
 async function refreshTaskChainStatus(taskId, options = {}) {
-  const task = state.tasks.find((item) => item.id === taskId);
+  const task = state.tasks.find((t) => t.id === taskId);
   if (!task?.chainRecord || !hasRealContract()) return;
 
   const nextRecord = { ...task.chainRecord };
   let changed = false;
   const checks = [
-    ["createTxHash", "createStatus"],
-    ["submitTxHash", "submitStatus"],
+    ["createTxHash",  "createStatus"],
+    ["claimTxHash",   "claimStatus"],
+    ["submitTxHash",  "submitStatus"],
     ["verdictTxHash", "verdictStatus"],
   ];
 
@@ -827,11 +663,7 @@ async function refreshTaskChainStatus(taskId, options = {}) {
     for (const [hashKey, statusKey] of checks) {
       const hash = nextRecord[hashKey];
       if (!hash || nextRecord[statusKey] === "finalized") continue;
-
-      const txStatus = await getChainTxStatus({
-        txHash: hash,
-        network: nextRecord.network || task.network || state.network,
-      });
+      const txStatus = await getChainTxStatus({ txHash: hash, network: nextRecord.network || state.network });
       if (txStatus.status && txStatus.status !== nextRecord[statusKey]) {
         nextRecord[statusKey] = txStatus.status;
         changed = true;
@@ -842,11 +674,7 @@ async function refreshTaskChainStatus(taskId, options = {}) {
     return;
   }
 
-  if (!changed) {
-    if (options.notify) toast("No status change yet.");
-    return;
-  }
-
+  if (!changed) { if (options.notify) toast("No status change yet."); return; }
   task.chainRecord = nextRecord;
   await updateTaskRecord(task.id, { chainRecord: nextRecord });
   render();
@@ -854,54 +682,65 @@ async function refreshTaskChainStatus(taskId, options = {}) {
 }
 
 function hasUnfinalizedChainStatus(task) {
-  const record = task.chainRecord || {};
+  const r = task.chainRecord || {};
   return [
-    ["createTxHash", "createStatus"],
-    ["submitTxHash", "submitStatus"],
+    ["createTxHash",  "createStatus"],
+    ["claimTxHash",   "claimStatus"],
+    ["submitTxHash",  "submitStatus"],
     ["verdictTxHash", "verdictStatus"],
-  ].some(([hashKey, statusKey]) => record[hashKey] && record[statusKey] !== "finalized");
+  ].some(([hk, sk]) => r[hk] && r[sk] !== "finalized");
+}
+
+// ── API helpers ───────────────────────────────────────────────────────────────
+async function refreshTasks() {
+  state.tasks = await loadTasks();
+  if (!state.selectedId || !state.tasks.some((t) => t.id === state.selectedId)) {
+    state.selectedId = state.tasks[0]?.id || "";
+  }
+  render();
+  refreshPendingChainStatuses();
 }
 
 async function loadTasks() {
   try {
-    const response = await fetch("/api/tasks");
-    if (!response.ok) throw new Error("API unavailable");
-    const data = await response.json();
+    const res  = await fetch("/api/tasks");
+    if (!res.ok) throw new Error("API unavailable");
+    const data = await res.json();
     const tasks = Array.isArray(data.tasks) ? data.tasks : [];
     state.apiOnline = true;
-    return Array.isArray(tasks) && tasks.length ? tasks : structuredClone(initialTasks);
+    return tasks.length ? tasks : structuredClone(initialTasks);
   } catch {
     state.apiOnline = false;
     return loadLocalTasks();
   }
 }
 
-async function createTaskRecord(draft, fallbackTask) {
+async function createTaskRecord(draft, fallback) {
   try {
-    const response = await fetch("/api/tasks", {
+    const res = await fetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(draft),
     });
-    if (!response.ok) throw new Error("Create failed");
-    const data = await response.json();
+    if (!res.ok) throw new Error("Create failed");
+    const data = await res.json();
     state.apiOnline = true;
     return data.task;
   } catch {
     state.apiOnline = false;
-    saveLocalTasks([fallbackTask, ...state.tasks]);
-    return fallbackTask;
+    saveLocalTasks([fallback, ...state.tasks]);
+    return fallback;
   }
 }
 
 async function updateTaskRecord(taskId, patch) {
   try {
-    const response = await fetch(`/api/tasks/${encodeURIComponent(taskId)}`, {
+    const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    if (!response.ok) throw new Error("Update failed");
+    if (!res.ok) throw new Error("Update failed");
     state.apiOnline = true;
   } catch {
     state.apiOnline = false;
@@ -910,11 +749,8 @@ async function updateTaskRecord(taskId, patch) {
 }
 
 function loadLocalTasks() {
-  const stored = localStorage.getItem("verdict-desk-tasks");
-  if (!stored) return structuredClone(initialTasks);
-
   try {
-    const tasks = JSON.parse(stored);
+    const tasks = JSON.parse(localStorage.getItem("verdict-desk-tasks") || "[]");
     return Array.isArray(tasks) && tasks.length ? tasks : structuredClone(initialTasks);
   } catch {
     return structuredClone(initialTasks);
@@ -925,70 +761,98 @@ function saveLocalTasks(tasks) {
   localStorage.setItem("verdict-desk-tasks", JSON.stringify(tasks));
 }
 
-function buildChainRecord(existing = {}) {
+// ── Wallet selection helpers ───────────────────────────────────────────────────
+function getWalletProvider()           { return getSelectedWallet()?.provider || null; }
+function requireWallet()               { if (state.wallet) return true; toast("Please connect your wallet first."); dom.connectWallet.focus(); return false; }
+function filteredTasks() {
+  if (state.filter === "submitted") return state.tasks.filter((t) => t.status === "submitted");
+  if (state.filter === "judged")    return state.tasks.filter((t) => t.status.startsWith("judged"));
+  return state.tasks;
+}
+function selectedTask() { return state.tasks.find((t) => t.id === state.selectedId) || state.tasks[0]; }
+
+function getWalletOptions() {
+  const wallets = [];
+  announcedWallets.forEach((w) => addWalletOption(wallets, w.provider, w.name, w.rdns));
+  if (window.okxwallet) addWalletOption(wallets, window.okxwallet.ethereum || window.okxwallet, "OKX Wallet", "com.okx.wallet");
+  const eth = window.ethereum;
+  if (eth) {
+    if (Array.isArray(eth.providers)) eth.providers.forEach((p) => addWalletOption(wallets, p));
+    else addWalletOption(wallets, eth);
+  }
+  return wallets.sort((a, b) => walletPriority(a) - walletPriority(b));
+}
+
+function addWalletOption(wallets, provider, name = "", rdns = "") {
+  if (!provider?.request || wallets.some((w) => w.provider === provider)) return;
+  if (!provider.isMetaMask || provider.isPhantom || provider.isKeplr || provider._keplr) return;
+  const key = walletKey(provider, name, rdns, wallets.length);
+  if (wallets.some((w) => w.key === key)) return;
+  wallets.push({ provider, name: name || labelWalletProvider(provider), key });
+}
+
+function getSelectedWallet(wallets = getWalletOptions()) {
+  if (!wallets.length) return null;
+  const sel = wallets.find((w) => w.key === state.walletProviderKey);
+  if (sel) return sel;
+  state.walletProviderKey = wallets[0].key;
+  return wallets[0];
+}
+
+function labelWalletProvider(p) {
+  if (p?.isMetaMask) return "MetaMask";
+  if (p?.isOkxWallet || p?.isOKExWallet || p?.isOKXWallet) return "OKX Wallet";
+  return "Injected Wallet";
+}
+
+function walletKey(p, name, rdns, idx) {
+  if (p?.isMetaMask) return "metamask";
+  if (p?.isOkxWallet || p?.isOKExWallet || p?.isOKXWallet || /okx/i.test(`${name} ${rdns}`)) return "okx";
+  return `${rdns || name || "wallet"}-${idx}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
+function walletPriority(w) { return w.key === "metamask" ? 1 : w.key === "okx" ? 2 : 10; }
+function isUnsupportedProtocol() { return window.location.protocol === "file:"; }
+
+// ── Fallback local verdict simulation ─────────────────────────────────────────
+function simulateVerdict(task) {
+  const criteriaWords = tokenize(task.criteria);
+  const deliveryWords = tokenize(task.delivery);
+  const matched = criteriaWords.filter((w) => deliveryWords.includes(w));
+  const score   = criteriaWords.length ? matched.length / criteriaWords.length : 0;
+  const hasLink = /^https?:\/\//i.test(task.delivery) || task.delivery.length > 28;
+  const passed  = score >= 0.18 || hasLink;
+  const confidence = Math.min(96, Math.max(58, Math.round(score * 100 + (hasLink ? 22 : 8))));
   return {
-    network: state.network,
-    contractTaskId: existing.contractTaskId || null,
-    createTxHash: existing.createTxHash || null,
-    verdictTxHash: existing.verdictTxHash || null,
+    passed,
+    confidence,
+    reason: passed
+      ? "Delivery covers the key acceptance criteria and provides verifiable evidence. Validators recommend releasing the escrow."
+      : "Delivery does not sufficiently match the acceptance criteria. Validators recommend withholding the escrow.",
+    judgedAt: new Date().toISOString(),
   };
 }
 
+// ── Utilities ─────────────────────────────────────────────────────────────────
 function tokenize(text) {
-  return String(text)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .split(/\s+/)
-    .filter((word) => word.length > 1);
+  return String(text).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length > 1);
 }
-
-function shortAddress(address) {
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
+function shortAddress(addr) { return `${addr.slice(0, 6)}…${addr.slice(-4)}`; }
+function shortHash(hash) { const v = String(hash || ""); return v.length <= 18 ? v : `${v.slice(0, 10)}…${v.slice(-8)}`; }
+function formatChainStatus(s) {
+  return { pending: "Pending", accepted: "Accepted", finalized: "Finalized", failed: "Failed" }[s] || s;
 }
-
-function shortHash(hash) {
-  const value = String(hash || "");
-  if (value.length <= 18) return value;
-  return `${value.slice(0, 10)}...${value.slice(-8)}`;
+function trimNumber(v) { return Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
+function nextDate(days) { const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); }
+function escapeHtml(v) {
+  return String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;");
 }
-
-function formatChainStatus(status) {
-  const labels = {
-    pending: "Pending",
-    accepted: "Accepted",
-    finalized: "Finalized",
-    failed: "Failed",
-  };
-  return labels[status] || status;
-}
-
-function trimNumber(value) {
-  return Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
-}
-
-function nextDate(days) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
-
 function toast(message) {
-  const existing = document.querySelector(".toast");
-  if (existing) existing.remove();
-
+  document.querySelector(".toast")?.remove();
   const node = document.createElement("div");
   node.className = "toast";
   node.setAttribute("role", "status");
   node.textContent = message;
   document.body.append(node);
-  window.setTimeout(() => node.remove(), 2800);
+  window.setTimeout(() => node.remove(), 3200);
 }

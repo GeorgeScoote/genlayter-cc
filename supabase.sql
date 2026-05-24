@@ -10,6 +10,7 @@ create table if not exists public.tasks (
   delivery text default '',
   verdict jsonb,
   creator text,
+  claimed_by text,
   submitted_by text,
   judged_by text,
   chain_record jsonb not null default jsonb_build_object(
